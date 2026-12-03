@@ -7,11 +7,38 @@
 
   const pdfScript = global.document &&
     Array.from(global.document.scripts).find((script) => new URL(script.src, global.document.baseURI).pathname.endsWith("/pdf.min.js"));
+  const fflateScript = global.document &&
+    Array.from(global.document.scripts).find((script) => new URL(script.src, global.document.baseURI).pathname.endsWith("/fflate.js"));
 
   if (global.pdfjsLib && pdfScript && global.pdfjsLib.GlobalWorkerOptions) {
     const workerSrc = new URL("pdf.worker.min.js", pdfScript.src).href;
     global.pdfjsLib.GlobalWorkerOptions.workerSrc = workerSrc;
     console.info(`[PDF 분석] PDF.js ${global.pdfjsLib.version || "버전 미상"} 로드됨. Worker 경로: ${workerSrc}`);
+  }
+
+  if (global.fflate && typeof global.fflate.unzipSync === "function" && fflateScript) {
+    console.info(`[PPTX 분석] fflate 로드됨. 스크립트 경로: ${fflateScript.src}`);
+  }
+
+  function requireFflate() {
+    const fflate = global.fflate;
+    if (!fflate || typeof fflate.unzipSync !== "function") {
+      const source = fflateScript && fflateScript.src;
+      const loadFailed = fflateScript && fflateScript.dataset.loadFailed === "true";
+      const message = loadFailed
+        ? `PPTX 분석 라이브러리(fflate)를 불러오지 못했습니다 (${source}). 브라우저 콘솔의 스크립트 로드 오류를 확인해 주세요.`
+        : `PPTX 분석 라이브러리(fflate)가 준비되지 않았습니다${source ? ` (${source})` : " (스크립트 경로를 찾을 수 없음)"}.`;
+      const error = new Error(message);
+      console.error("[PPTX 분석] fflate 라이브러리를 사용할 수 없습니다.", {
+        source: source || null,
+        loadFailed: Boolean(loadFailed),
+        hasGlobal: Boolean(fflate),
+        error
+      });
+      throw error;
+    }
+
+    return fflate;
   }
 
   function requirePdfJs() {
@@ -124,14 +151,14 @@
   }
 
   async function analyzePptx(file) {
-    if (!global.fflate || typeof global.fflate.unzipSync !== "function") {
-      throw new Error("PPTX 분석 라이브러리를 불러오지 못했습니다.");
-    }
+    const fflate = requireFflate();
     let zip;
     try {
-      zip = global.fflate.unzipSync(new Uint8Array(await file.arrayBuffer()));
+      zip = fflate.unzipSync(new Uint8Array(await file.arrayBuffer()));
     } catch (error) {
-      throw new Error(`${file.name}: PPTX 파일 압축을 풀 수 없습니다. 파일이 손상되지 않았는지 확인해 주세요.`);
+      console.error(`[PPTX 분석] ${file.name} 압축 해제 실패`, error);
+      const details = error instanceof Error ? error.message : String(error);
+      throw new Error(`${file.name}: PPTX 파일 압축을 풀 수 없습니다. 파일이 손상되지 않았는지 확인해 주세요. ${details}`);
     }
 
     if (!zip["[Content_Types].xml"] ||

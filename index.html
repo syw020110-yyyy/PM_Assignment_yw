@@ -120,8 +120,8 @@
     </div>
     <footer class="page-footer">과목·일정은 이 브라우저에 저장됩니다. 원본 파일은 IndexedDB에 보관되며 문서 내용은 외부로 전송하지 않습니다. 학습 항목은 파일명과 주차 정보로 구성합니다.</footer>
   </main>
-  <script src="vendor/fflate/fflate.js" defer></script>
-  <script src="vendor/pdfjs/pdf.min.js" defer onerror="this.dataset.loadFailed = 'true'; console.error('PDF.js script failed to load:', this.src, event)"></script>
+  <script src="fflate.js" defer onerror="this.dataset.loadFailed = 'true'; console.error('fflate script failed to load:', this.src, event)"></script>
+  <script src="pdf.min.js" defer onerror="this.dataset.loadFailed = 'true'; console.error('PDF.js script failed to load:', this.src, event)"></script>
   <script src="document-analysis.js" defer></script>
   <script src="app.js" defer></script>
 </body>
