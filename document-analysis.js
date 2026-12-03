@@ -5,11 +5,39 @@
   const R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
   const REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships";
 
-  if (global.pdfjsLib && global.document) {
-    const pdfScript = Array.from(global.document.scripts).find((script) => /\/pdf\.min\.js(?:$|\?)/.test(script.src));
-    if (pdfScript) {
-      global.pdfjsLib.GlobalWorkerOptions.workerSrc = new URL("pdf.worker.min.js", pdfScript.src).href;
+  const pdfScript = global.document &&
+    Array.from(global.document.scripts).find((script) => new URL(script.src, global.document.baseURI).pathname.endsWith("/pdf.min.js"));
+
+  if (global.pdfjsLib && pdfScript && global.pdfjsLib.GlobalWorkerOptions) {
+    const workerSrc = new URL("pdf.worker.min.js", pdfScript.src).href;
+    global.pdfjsLib.GlobalWorkerOptions.workerSrc = workerSrc;
+    console.info(`[PDF 분석] PDF.js ${global.pdfjsLib.version || "버전 미상"} 로드됨. Worker 경로: ${workerSrc}`);
+  }
+
+  function requirePdfJs() {
+    const pdfjsLib = global.pdfjsLib;
+    if (!pdfjsLib || typeof pdfjsLib.getDocument !== "function") {
+      const source = pdfScript && pdfScript.src;
+      const loadFailed = pdfScript && pdfScript.dataset.loadFailed === "true";
+      const message = loadFailed
+        ? `PDF.js 라이브러리를 불러오지 못했습니다 (${source}). 브라우저 콘솔의 스크립트 로드 오류를 확인해 주세요.`
+        : `PDF.js 라이브러리가 준비되지 않았습니다${source ? ` (${source})` : " (스크립트 경로를 찾을 수 없음)"}.`;
+      const error = new Error(message);
+      console.error("[PDF 분석] PDF.js 라이브러리를 사용할 수 없습니다.", {
+        source: source || null,
+        loadFailed: Boolean(loadFailed),
+        error
+      });
+      throw error;
     }
+
+    if (!pdfjsLib.GlobalWorkerOptions || !pdfjsLib.GlobalWorkerOptions.workerSrc) {
+      const error = new Error("PDF.js Worker 경로가 설정되지 않았습니다.");
+      console.error("[PDF 분석] PDF.js Worker 초기화에 실패했습니다.", error);
+      throw error;
+    }
+
+    return pdfjsLib;
   }
 
   function parseXml(bytes, name) {
@@ -29,15 +57,20 @@
   }
 
   async function analyzePdf(file) {
-    if (!global.pdfjsLib) throw new Error("PDF 분석 라이브러리를 불러오지 못했습니다.");
+    const pdfjsLib = requirePdfJs();
     let pdfDocument;
     try {
-      pdfDocument = await global.pdfjsLib.getDocument({
+      pdfDocument = await pdfjsLib.getDocument({
         data: new Uint8Array(await file.arrayBuffer()),
         useSystemFonts: true
       }).promise;
     } catch (error) {
-      throw new Error(`${file.name}: PDF 파일을 읽지 못했습니다. ${error.message}`);
+      const details = error instanceof Error ? error.message : String(error);
+      console.error(`[PDF 분석] ${file.name} 처리 중 PDF.js 오류`, error);
+      if (/worker|workerSrc|api version/i.test(details)) {
+        throw new Error(`${file.name}: PDF.js Worker를 실행하지 못했습니다. Worker 경로와 PDF.js/Worker 버전을 확인해 주세요. ${details}`);
+      }
+      throw new Error(`${file.name}: PDF 파일 분석에 실패했습니다. 파일 손상·암호화 여부를 확인해 주세요. ${details}`);
     }
 
     try {
