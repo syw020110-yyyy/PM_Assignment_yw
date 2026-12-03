@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f7fb">
+  <title>시험준비 일정 플래너</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#" aria-label="시험준비 일정 플래너 홈">
+        <span class="brand-mark" aria-hidden="true">SP</span>
+        <span>시험준비 일정 플래너</span>
+      </a>
+      <p class="today-label" id="todayLabel"></p>
+    </div>
+  </header>
+
+  <main class="page">
+    <section class="intro">
+      <div>
+        <p class="eyebrow">MY STUDY PLAN</p>
+        <h1>시험 준비, 오늘 할 일부터</h1>
+        <p class="intro-copy">파일명에서 하나의 주차가 명확한 자료만 묶어 학습 항목과 회독 일정을 만들어요.</p>
+      </div>
+      <div class="intro-note">
+        <span class="note-icon" aria-hidden="true">문서</span>
+        <span>분석 방식<br><strong>브라우저 규칙 기반</strong></span>
+      </div>
+    </section>
+
+    <p class="status-message" id="statusMessage" role="status" aria-live="polite" hidden></p>
+
+    <div class="workspace">
+      <aside class="sidebar">
+        <section class="panel form-panel" aria-labelledby="formTitle">
+          <div class="panel-heading">
+            <div>
+              <p class="section-kicker">COURSE</p>
+              <h2 id="formTitle">과목 정보 등록</h2>
+            </div>
+            <span class="heading-icon" aria-hidden="true">＋</span>
+          </div>
+
+          <form id="courseForm">
+            <label class="field">
+              <span>과목명</span>
+              <input id="courseName" name="courseName" type="text" maxlength="80" placeholder="예: 프로젝트 관리론" required>
+            </label>
+
+            <label class="field">
+              <span>시험 날짜</span>
+              <input id="examDate" name="examDate" type="date" required>
+              <small>오늘 이후의 날짜를 선택해 주세요.</small>
+            </label>
+
+            <label class="field">
+              <span>강의자료 (PDF 또는 PPTX, 여러 파일 가능)</span>
+              <input id="courseFiles" name="courseFiles" type="file" accept=".pdf,.pptx,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation" multiple>
+              <small>파일명에서 주차 정보를 확인하고 PDF 쪽수와 PPTX 슬라이드 수를 표시합니다. 분량 확인이 안 되면 항목은 유지하며, 파일 분석에 실패하면 사유를 안내합니다.</small>
+            </label>
+
+            <label class="field">
+              <span>목표 회독 횟수</span>
+              <input id="roundCount" name="roundCount" type="number" min="1" step="1" inputmode="numeric" value="1" required>
+            </label>
+
+            <div class="form-actions">
+              <button class="button button-secondary button-full" id="analyzeButton" type="button">자료 분석 및 미리보기</button>
+              <button class="button button-primary button-full" id="saveCourseButton" type="submit" disabled>과목 등록</button>
+              <button class="button button-secondary button-full" id="cancelEditButton" type="button" hidden>수정 취소</button>
+            </div>
+            <p class="form-hint">문서 내용은 학습 항목으로 나누지 않습니다. 주차 정보가 없거나 모호하면 파일 하나가 항목 하나가 됩니다.</p>
+          </form>
+
+          <section class="analysis-preview" id="analysisPreview" aria-labelledby="previewTitle" hidden>
+            <div class="preview-heading">
+              <h3 id="previewTitle">분석 결과 미리보기</h3>
+              <span class="count-badge" id="previewItemCount">0</span>
+            </div>
+            <p class="preview-summary" id="previewSummary"></p>
+            <ol class="preview-list" id="previewList"></ol>
+            <p class="preview-failure-message" id="previewFailureMessage" hidden>
+              분석에 실패한 파일이 있습니다. 실패 파일을 다시 업로드하거나 파일 선택을 바꾸세요.
+              실패 파일이 해결되기 전에는 과목 저장과 일정 생성을 할 수 없습니다.
+            </p>
+            <ul class="preview-failure-list" id="previewFailureList" hidden></ul>
+          </section>
+        </section>
+
+        <section class="panel courses-panel" aria-labelledby="coursesTitle">
+          <div class="panel-heading compact-heading">
+            <div>
+              <p class="section-kicker">MY COURSES</p>
+              <h2 id="coursesTitle">등록한 과목 <span class="count-badge" id="courseCount">0</span></h2>
+            </div>
+          </div>
+          <div class="course-list" id="courseList"></div>
+        </section>
+      </aside>
+
+      <section class="main-content">
+        <section class="panel planner-panel" aria-labelledby="plannerTitle">
+          <div class="planner-heading">
+            <div>
+              <p class="section-kicker">SCHEDULE</p>
+              <h2 id="plannerTitle">공부 일정</h2>
+              <p class="muted-copy">과목별로 오늘부터 시험 전날까지 항목 수가 고르게 배정돼요.</p>
+            </div>
+            <button class="button button-primary generate-button" id="generateButton" type="button">
+              <span aria-hidden="true">✦</span>
+              <span id="generateButtonText">공부 일정 생성</span>
+            </button>
+          </div>
+          <div id="scheduleContent"></div>
+        </section>
+      </section>
+    </div>
+    <footer class="page-footer">과목·일정은 이 브라우저에 저장됩니다. 원본 파일은 IndexedDB에 보관되며 문서 내용은 외부로 전송하지 않습니다. 학습 항목은 파일명과 주차 정보로 구성합니다.</footer>
+  </main>
+  <script src="vendor/fflate/fflate.js" defer></script>
+  <script src="vendor/pdfjs/pdf.min.js" defer></script>
+  <script src="document-analysis.js" defer></script>
+  <script src="app.js" defer></script>
+</body>
+</html>

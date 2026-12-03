@@ -1,0 +1,161 @@
+(function (global) {
+  "use strict";
+
+  const P_NS = "http://schemas.openxmlformats.org/presentationml/2006/main";
+  const R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+  const REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships";
+
+  if (global.pdfjsLib && global.document) {
+    const pdfScript = Array.from(global.document.scripts).find((script) => /\/pdf\.min\.js(?:$|\?)/.test(script.src));
+    if (pdfScript) {
+      global.pdfjsLib.GlobalWorkerOptions.workerSrc = new URL("pdf.worker.min.js", pdfScript.src).href;
+    }
+  }
+
+  function parseXml(bytes, name) {
+    const text = new TextDecoder("utf-8").decode(bytes);
+    const xml = new DOMParser().parseFromString(text, "application/xml");
+    if (xml.getElementsByTagName("parsererror").length) {
+      throw new Error(`${name}의 문서 구조를 읽을 수 없습니다.`);
+    }
+    return xml;
+  }
+
+  function fileType(file) {
+    const name = file.name.toLocaleLowerCase("ko-KR");
+    if (name.endsWith(".pdf")) return "pdf";
+    if (name.endsWith(".pptx")) return "pptx";
+    throw new Error(`${file.name}: PDF와 PPTX 파일만 분석할 수 있습니다.`);
+  }
+
+  async function analyzePdf(file) {
+    if (!global.pdfjsLib) throw new Error("PDF 분석 라이브러리를 불러오지 못했습니다.");
+    let pdfDocument;
+    try {
+      pdfDocument = await global.pdfjsLib.getDocument({
+        data: new Uint8Array(await file.arrayBuffer()),
+        useSystemFonts: true
+      }).promise;
+    } catch (error) {
+      throw new Error(`${file.name}: PDF 파일을 읽지 못했습니다. ${error.message}`);
+    }
+
+    try {
+      let unitCount = null;
+      try {
+        if (Number.isSafeInteger(pdfDocument.numPages) && pdfDocument.numPages > 0) {
+          unitCount = pdfDocument.numPages;
+        }
+      } catch (error) {
+        unitCount = null;
+      }
+      return { unitCount };
+    } finally {
+      await pdfDocument.destroy();
+    }
+  }
+
+  function allElements(root, namespace, name) {
+    return Array.from(root.getElementsByTagNameNS(namespace, name));
+  }
+
+  function resolveTarget(target) {
+    const parts = (target.startsWith("/") ? target.slice(1) : `ppt/${target}`).split("/");
+    const normalized = [];
+    for (const part of parts) {
+      if (part === "..") normalized.pop();
+      else if (part && part !== ".") normalized.push(part);
+    }
+    return normalized.join("/");
+  }
+
+  function orderedSlidePaths(zip) {
+    const presentation = zip["ppt/presentation.xml"];
+    const relationships = zip["ppt/_rels/presentation.xml.rels"];
+    if (presentation && relationships) {
+      const presentationXml = parseXml(presentation, "PPTX 목차");
+      const relXml = parseXml(relationships, "PPTX 연결 정보");
+      const targets = new Map(
+        allElements(relXml, REL_NS, "Relationship")
+          .map((relation) => [relation.getAttribute("Id"), relation.getAttribute("Target")])
+      );
+      const ids = allElements(presentationXml, P_NS, "sldId")
+        .map((slide) => slide.getAttributeNS(R_NS, "id") || slide.getAttribute("r:id"));
+      const ordered = ids.map((id) => targets.get(id)).filter(Boolean).map(resolveTarget);
+      if (ordered.length && ordered.every((path) => zip[path])) return ordered;
+    }
+
+    return Object.keys(zip)
+      .filter((path) => /^ppt\/slides\/slide\d+\.xml$/i.test(path))
+      .sort((a, b) => Number(a.match(/slide(\d+)/i)[1]) - Number(b.match(/slide(\d+)/i)[1]));
+  }
+
+  async function analyzePptx(file) {
+    if (!global.fflate || typeof global.fflate.unzipSync !== "function") {
+      throw new Error("PPTX 분석 라이브러리를 불러오지 못했습니다.");
+    }
+    let zip;
+    try {
+      zip = global.fflate.unzipSync(new Uint8Array(await file.arrayBuffer()));
+    } catch (error) {
+      throw new Error(`${file.name}: PPTX 파일 압축을 풀 수 없습니다. 파일이 손상되지 않았는지 확인해 주세요.`);
+    }
+
+    if (!zip["[Content_Types].xml"] ||
+        !zip["ppt/presentation.xml"] ||
+        !zip["ppt/_rels/presentation.xml.rels"]) {
+      throw new Error(`${file.name}: PPTX 문서 구조를 찾을 수 없습니다. 지원되는 PPTX 파일인지 확인해 주세요.`);
+    }
+
+    const paths = orderedSlidePaths(zip);
+    return { unitCount: paths.length > 0 ? paths.length : null };
+  }
+
+  async function analyzeFile(file) {
+    const type = fileType(file);
+    const result = type === "pdf" ? await analyzePdf(file) : await analyzePptx(file);
+    return { sourceType: type, unitCount: result.unitCount };
+  }
+
+  function weekNumberFromName(fileName) {
+    const baseName = fileName.replace(/\.[^.]+$/, "");
+    const englishRange = /(?:^|[^a-z0-9])week[\s_-]*\d+\s*(?:-|~|～|–|—|\bto\b)\s*\d+(?=$|[^a-z0-9])/i;
+    const koreanRange = /(?:^|[^0-9])\d+\s*(?:-|~|～|–|—)\s*\d+\s*주차(?![0-9])/;
+    if (englishRange.test(baseName) || koreanRange.test(baseName)) return null;
+
+    const numbers = [];
+    for (const match of baseName.matchAll(/(?:^|[^a-z0-9])week[\s_-]*(\d+)(?=$|[^a-z0-9])/gi)) {
+      numbers.push(Number(match[1]));
+    }
+    for (const match of baseName.matchAll(/(?:^|[^0-9])(\d+)\s*주차(?![0-9])/g)) {
+      numbers.push(Number(match[1]));
+    }
+    const uniqueNumbers = [...new Set(numbers)];
+    return uniqueNumbers.length === 1 ? uniqueNumbers[0] : null;
+  }
+
+  function groupFiles(files) {
+    const groups = new Map();
+    for (const file of files) {
+      const weekNumber = weekNumberFromName(file.name);
+      const key = weekNumber === null ? `file:${file.id}` : `week:${weekNumber}`;
+      if (!groups.has(key)) {
+        groups.set(key, {
+          id: `item-${Math.random().toString(36).slice(2, 11)}`,
+          title: weekNumber === null ? file.name : `Week ${weekNumber}`,
+          weekNumber,
+          sources: []
+        });
+      }
+      groups.get(key).sources.push({
+        fileId: file.id,
+        fileName: file.name,
+        sourceType: file.sourceType,
+        unitCount: file.unitCount
+      });
+    }
+    return [...groups.values()];
+  }
+
+  global.StudyDocumentAnalysis = { analyzeFile, fileType, groupFiles, weekNumberFromName };
+})(globalThis);
